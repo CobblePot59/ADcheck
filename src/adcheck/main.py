@@ -41,7 +41,7 @@ class ADcheck:
     async def connect(self):
         self.ad_client = await self._ad_client()
         self.smb_client = await self._smb_client()
-        self.reg_client = await self._reg_client()
+        self.reg_client = await self._reg_client() if self.is_admin else None
         self.wmi_client = self._wmi_client
         await self.update_entries()
 
@@ -80,6 +80,15 @@ class ADcheck:
         self.domain_sid = (await self.domain_controlers(_return=True))[0].get('objectSid')[:41]
         self.NEW_WELL_KNOWN_SIDS = {key.replace('domain-', self.domain_sid): value for key, value in WELL_KNOWN_SIDS.items()}
         self.PRIVESC_GROUP = {key.replace('domain', self.domain_sid): value for key, value in PRIVESC_GROUP.items()}
+
+        dc_containers = {self.base_dn.lower(), f'OU=Domain Controllers,{self.base_dn}'.lower()}
+        self.dc_gpo_names = {
+            guid.upper()
+            for entry in self.all_entries
+            if str(entry.get('distinguishedName', '')).lower() in dc_containers and entry.get('gPLink')
+            for guid, flags in re.findall(r'cn=(\{[^}]+\}),[^;]*;(\d+)', entry.get('gPLink'), re.IGNORECASE)
+            if not int(flags) & 1
+        }
 
     def pprint(self, result, message, reverse=False):
         import sys
@@ -500,18 +509,14 @@ class ADcheck:
                     users_attribute[attribute].append(user.get('sAMAccountName'))
         self.pprint('INFO', f'Summary of sensitive attributes:\n{json.dumps(users_attribute, indent=4)}')
 
-    @admin_required
     async def laps(self):
-        try:
-            self.smb_client.listPath('C$', 'Program Files\\LAPS\\AdmPwd.Utils.dll')
-            self.pprint(False, f'LAPS legacy is installed : True')
-        except Exception as e:
-            result = False
-            for computer in self.computer_entries:
-                if 'msLAPS-PasswordExpirationTime' in computer:
-                    result = True
-                    break
-            self.pprint(result, f'LAPS is installed : {result}', reverse=True)
+        windows_laps = any('msLAPS-PasswordExpirationTime' in computer for computer in self.computer_entries)
+        legacy_laps = any('ms-Mcs-AdmPwdExpirationTime' in computer for computer in self.computer_entries)
+
+        if legacy_laps:
+            self.pprint(True, f'LAPS legacy is installed : True')
+        else:
+            self.pprint(windows_laps, f'LAPS is installed : {windows_laps}', reverse=True)
 
     async def pso(self):
         pso = await self.ad_client.get_ADobjects(custom_filter='(objectClass=msDS-PasswordSettings)')
@@ -618,7 +623,6 @@ class ADcheck:
         result = True if 'msDS-EnabledFeatureBL' in (await self.ad_client.get_ADobjects(custom_base_dn=f'CN=Recycle Bin Feature,CN=Optional Features,CN=Directory Service,CN=Windows NT,CN=Services,CN=Configuration,{self.base_dn}', custom_filter='(objectClass=*)'))[0] else False
         self.pprint(result, f'Recycle Bin is enabled : {result}', reverse=True)
 
-    @admin_required
     async def control_delegations(self):
         from winacl.dtyp.security_descriptor import SECURITY_DESCRIPTOR
 
@@ -628,14 +632,21 @@ class ADcheck:
 
         ous_object = (await self.ad_client.get_ADobjects(custom_filter='(objectClass=organizationalUnit)', custom_attributes=[b'distinguishedName', b'nTSecurityDescriptor']))
         containers_name = [f'CN=Computers,{self.base_dn}', f'CN=ForeignSecurityPrincipals,{self.base_dn}', f'CN=Keys,{self.base_dn}', f'CN=Managed Service Accounts,{self.base_dn}', f'CN=Program Data,{self.base_dn}', f'CN=Users,{self.base_dn}']
-        containers_object = [(await self.ad_client.get_ADobjects(custom_base_dn=container,custom_filter='(objectClass=container)', custom_attributes=[b'distinguishedName', b'nTSecurityDescriptor']))[0] for container in containers_name]
+        containers_object = []
+        for container_name in containers_name:
+            found = await self.ad_client.get_ADobjects(custom_base_dn=container_name, custom_filter='(objectClass=container)', custom_attributes=[b'distinguishedName', b'nTSecurityDescriptor'])
+            containers_object.append(found[0] if found else {'distinguishedName': container_name})
         domains_object = await self.ad_client.get_ADobjects(custom_filter='(objectClass=Domain)', custom_attributes=[b'distinguishedName', b'nTSecurityDescriptor'])
 
         containers =  ous_object + containers_object + domains_object
         displayed = 0
+        unreadable = []
         for container in containers:
             dn = container.get('distinguishedName')
             raw_sd = container.get('nTSecurityDescriptor')
+            if not raw_sd:
+                unreadable.append(dn)
+                continue
 
             security_descriptor = SECURITY_DESCRIPTOR().from_bytes(raw_sd)
             sd_parser = SDDLParser()
@@ -643,6 +654,8 @@ class ADcheck:
             if sd_parser.to_rich(console=self.console, title=dn, sensitive_trustee=True, verbose=self.verbose):
                 displayed += 1
 
+        if unreadable:
+            self.pprint('INFO', f'Control delegations: Security descriptor not readable for :\n{json.dumps(unreadable, indent=4)}')
         if displayed == 0:
             self.pprint('INFO', 'Control delegations: No rights granted to sensitive trustees')
         
@@ -700,30 +713,38 @@ class ADcheck:
                 continue
         self.pprint('INFO', f'Kerberos config :\n{json.dumps(result, indent=4)}')
 
-    @admin_required
     async def audit_policy(self):
         from csv import DictReader
 
-        audit_paths = [
-            fr'\\{self.dc_ip}\C$\Windows\System32\GroupPolicy\Machine\Microsoft\Windows NT\Audit\audit.csv',
-            fr'\\{self.dc_ip}\C$\Windows\security\audit\audit.csv'
-        ]
+        audit_levels = {'0': 'No Auditing', '1': 'Success', '2': 'Failure', '3': 'Success and Failure'}
+        policies = {policy.get('name', '').upper(): policy.get('displayName') for policy in self.policies_entries}
+        result = []
+        for gpo_name in sorted(self.dc_gpo_names):
+            gpo_dir = next((d for d in Path('GPOS').iterdir() if d.name.upper() == gpo_name), None) if Path('GPOS').is_dir() else None
+            if gpo_dir is None:
+                continue
+            display_name = policies.get(gpo_name, gpo_name)
 
-        for unc_path in audit_paths:
-            try:
-                file_content = await self.smb_client.read_file(unc_path)
-                if not file_content:
-                    continue
-                csv_reader = DictReader(file_content.splitlines())
-                result = [{'Subcategories': row.get('Subcategory'), 'Inclusion Settings': row.get('Inclusion Setting')} for row in csv_reader]
-                if result:
-                    self.pprint('INFO', f'Audit policy configured : \n{json.dumps(result, indent=4)}')
-                    return
-            except Exception as e:
-                if 'OBJECT_PATH_NOT_FOUND' not in str(e):
-                    continue
-        
-        self.pprint(True, 'Audit policy not configured')
+            for csv_path in gpo_dir.rglob('audit.csv'):
+                for row in DictReader(open(csv_path, encoding='utf-8-sig', errors='replace')):
+                    if row.get('Subcategory'):
+                        result.append({'GPO': display_name, 'Subcategories': row.get('Subcategory'), 'Inclusion Settings': row.get('Inclusion Setting')})
+
+            for inf_path in gpo_dir.rglob('GptTmpl.inf'):
+                in_section = False
+                for line in open(inf_path, encoding='utf-16', errors='replace'):
+                    line = line.strip()
+                    if line.startswith('['):
+                        in_section = line.lower() == '[event audit]'
+                        continue
+                    match = re.match(r'(Audit\w+)\s*=\s*(\d+)', line) if in_section else None
+                    if match:
+                        result.append({'GPO': display_name, 'Subcategories': match.group(1), 'Inclusion Settings': audit_levels.get(match.group(2), match.group(2))})
+
+        if result:
+            self.pprint('INFO', f'Audit policy configured by GPO : \n{json.dumps(result, indent=4)}')
+        else:
+            self.pprint(True, 'Audit policy not configured')
 
     async def priv_rights(self):
         gpo_content = []
@@ -872,16 +893,28 @@ class ADcheck:
         result = ndays < 30
         self.pprint(result, f'The computer is up to date (Last : {last_update}) : {result}', reverse=True)
 
-    @admin_required
-    async def wmi_last_backup(self):
-        events = await self.wmi_client("SELECT * FROM Win32_NTLogEvent WHERE LogFile='Directory Service' AND EventCode=1917")
-        if events:
-            last_backup = max(events, key=lambda x: x.get('TimeWritten')).get('TimeWritten')
-            ndays = (datetime.now(timezone.utc) - last_backup).days
-            result = ndays < 1
-            self.pprint(result, f'The computer was recently backed up (Last : {last_backup}) : {result}', reverse=True)
-        else:
-            self.pprint(True, 'The computer was never backed up')
+    async def last_backup(self):
+        root = await self.ad_client.get_ADobjects(custom_base_dn=self.base_dn, custom_filter='(objectClass=domain)', custom_attributes=[b'msDS-ReplAttributeMetaData'])
+        metadata = (root[0].get('msDS-ReplAttributeMetaData') if root else None) or []
+        if isinstance(metadata, (str, bytes)):
+            metadata = [metadata]
+
+        last_backup = None
+        for entry in metadata:
+            entry = entry.decode('utf-16-le', errors='ignore') if isinstance(entry, bytes) else entry
+            if '<pszAttributeName>dSASignature</pszAttributeName>' in entry:
+                match = re.search(r'<ftimeLastOriginatingChange>([^<]+)</ftimeLastOriginatingChange>', entry)
+                if match:
+                    last_backup = datetime.fromisoformat(match.group(1).replace('Z', '+00:00'))
+                break
+
+        if last_backup is None or last_backup.year <= 1601:
+            self.pprint(True, 'The domain was never backed up')
+            return
+
+        ndays = (datetime.now(timezone.utc) - last_backup).days
+        result = ndays < 1
+        self.pprint(result, f'The domain was recently backed up (Last : {last_backup:%Y-%m-%d %H:%M} UTC, {ndays} day(s) ago) : {result}', reverse=True)
 
     @admin_required
     async def reg_ca(self):

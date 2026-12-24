@@ -22,7 +22,7 @@ async def launch_all_methods(obj, is_admin=False, module=None, hashes=None, aes_
 
     excluded_methods = ['get_policies']
     if hashes or aes_key:
-        excluded_methods += ['wmi_last_backup', 'wmi_last_update']
+        excluded_methods += ['wmi_last_update']
 
     CHECKLIST_EXEC = {}
     for categories in CHECKLIST.values():

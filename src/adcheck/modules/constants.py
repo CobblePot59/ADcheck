@@ -54,7 +54,7 @@ CVSS_VECTORS = {
     "dfsr":                   "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:L/I:L/A:N",  # 4.2
     "spooler":                "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",  # 8.8
     "wmi_last_update":        "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N",  # 8.2
-    "wmi_last_backup":        "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:N/I:N/A:L",  # 2.5
+    "last_backup":            "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:N/I:N/A:L",  # 2.5
 
     # --- Audit and Policy Management ---
     "gpp_password":           "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",  # 9.8
@@ -213,7 +213,7 @@ CHECK_METADATA = {
     },
     "laps": {
         "exploit": 'nxc smb ip -u user -p password --laps',
-        "fix": "Deploy LAPS / Windows LAPS to randomize local admin passwords and restrict read access to admins only.",
+        "fix": "Deploy Windows LAPS (migrate from legacy LAPS, which is deprecated) to randomize local admin passwords and restrict read access to admins only.",
     },
     "recycle_bin": {
         "exploit": "N/A",
@@ -231,9 +231,9 @@ CHECK_METADATA = {
         "exploit": "python3 wes.py systeminfo.txt -cde",
         "fix": "Apply latest OS security updates; enforce a patch-management cadence.",
     },
-    "wmi_last_backup": {
+    "last_backup": {
         "exploit": "N/A",
-        "fix": "Ensure regular, tested backups of Domain Controllers and system state.",
+        "fix": "Ensure regular, tested backups of Active Directory (system state of at least one DC per domain).",
     },
 
     # --- Audit and Policy Management ---
@@ -380,7 +380,8 @@ CHECKLIST = {
                 ("gpp_password", "Name of Group Policy containing a password"),
                 ("force_logoff", "Verify if Force logoff when logon hours expire"),
                 ("password_policy", "Get Default password policy", "INFO"),
-                ("gpo_by_ou", "Get Group Policy Object by Organizational Unit", "INFO")
+                ("gpo_by_ou", "Get Group Policy Object by Organizational Unit", "INFO"),
+                ("audit_policy", "Get Audit Policy")
             ],
             "Computer and Domain Management": [
                 ("smb_signing", "Verify if SMB signing is required"),
@@ -399,7 +400,9 @@ CHECKLIST = {
                 ("bitlocker", "Computers with bitlocker keys", "INFO"),
                 ("dfsr", "Verify if DFSR SYSVOL is enabled"),
                 ("namedpipes", "Get List of Named pipes", "INFO"),
-                ("spooler", "Verify if Spooler service is enabled on remote target")
+                ("spooler", "Verify if Spooler service is enabled on remote target"),
+                ("last_backup", "Verify if The domain was recently backed up"),
+                ("laps", "Verify if LAPS is installed")
             ],
             "Privilege and Trust Management": [
                 ("trusted_for_delegation", "Name of Trust accounts for the delegation"),
@@ -409,7 +412,8 @@ CHECKLIST = {
                 ("silos", "Get Authentication policy silos", "INFO"),
                 ("priv_rights", "Get Privilege Rights (SeDebugPrivilege, SeBackupPrivilege, ...)", "INFO"),
                 ("policies_ace", "Get Group policy folder/file rights", "INFO"),
-                ("trusts", "Get Trust Relationships, Trusting Direction, and Trust Transitivity", "INFO")
+                ("trusts", "Get Trust Relationships, Trusting Direction, and Trust Transitivity", "INFO"),
+                ("control_delegations", "Get Control delegations by container", "INFO")
             ]
         }
     ],
@@ -420,7 +424,6 @@ CHECKLIST = {
                 ("blank_password", "Accounts with blank password")
             ],
             "Audit and Policy Management": [
-                ("audit_policy", "Get Audit Policy"),
                 ("reg_uac", "Verify if UAC configuration is secure"),
                 ("reg_AlwaysInstallElevated", "Verify if MSI packages are always installed with elevated privileges"),
                 ("reg_CredentialGuard", "Verify if CredentialGuard is enabled"),
@@ -448,13 +451,10 @@ CHECKLIST = {
                 ("reg_ca", "Verify status of Trusted Root Certification Authorities")
             ],
             "Computer and Domain Management": [
-                ("wmi_last_backup", "Verify if The computer was recently backed up"),
-                ("wmi_last_update", "Verify if The computer is up to date"),
-                ("laps", "Verify if LAPS is installed")
+                ("wmi_last_update", "Verify if The computer is up to date")
             ],
             "Privilege and Trust Management": [
                 ("reg_ace", "Registry access rights", "INFO"),
-                ("control_delegations", "Get Control delegations by container", "INFO"),
                 ("reg_winrm", "Get WSManConfig", "INFO"),
                 ("share_ace", "Get List SMB shares and their ACL ")
             ]

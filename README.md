@@ -1,60 +1,88 @@
-# 🛡️ ADcheck
+# ADcheck
 
-> **Active Directory Security Assessment & Attack Surface Analysis**  
-> An open-source penetration testing tool to evaluate AD security, identify misconfigurations, and map exploitation paths before attackers do.
+**Find the Active Directory weaknesses an attacker would exploit, before they do.**
+
+ADcheck audits an Active Directory domain from a single Linux or Windows host and tells you, in plain terms, what is exploitable, how it would be abused, and how to fix it. Over 80 checks, CVSS-scored findings, and a report you can hand straight to the infrastructure team.
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?style=flat-square&logo=python)](https://www.python.org)
 [![License](https://img.shields.io/badge/License-GPL%20v3.0-blue.svg?style=flat-square)](LICENSE)
 
----
-
-## 🔍 The Hidden Risks of Active Directory
-
-Over time, every Active Directory environment accumulates operational and security debt.
-
-What often begins as a well structured and controlled infrastructure gradually degrades through years of:
-- 🚫 Orphaned test and temporary accounts
-- 🚫 Service accounts that are never reviewed or decommissioned
-- 🚫 Excessive or misconfigured delegations
-- 🚫 Weak or inconsistent password policies
-- 🚫 Privileged group memberships left unchanged for extended periods
-
-This lack of continuous governance often amplified by team turnover and insufficient visibility significantly expands the attack surface.
-
-The result is an environment that appears compliant and secure on paper, yet conceals critical weaknesses that enable **lateral movement, persistence, and privilege escalation** for both internal and external attackers.
+![ADcheck Demo](.github/pictures/ADcheck.gif)
 
 ---
 
-## 💡 Why ADcheck?
+## Highlights
 
-While **PingCastle**, **PurpleKnight**, and **ORADAD** are excellent tools, they have fundamental limitations:
-
-| Aspect | PingCastle / PurpleKnight | ORADAD | ADcheck |
-|--------|---------------------------|--------|---------|
-| **Open Source** | Licensed | Yes | Yes |
-| **Focus** | Compliance & Maturity Scoring | Data Collection Only | Attack Surface |
-| **Actionable Results** | Maturity Reports | Manual Analysis Required | Direct Interpretation |
-| **Platform** | Windows Only | Windows Only | Cross-Platform |
-| **Pentest-Oriented** | Limited | Limited | Built for Pentesters |
+- **80+ checks** covering accounts, GPOs and hardening, domain infrastructure, ACLs and delegations.
+- **Prioritized results**: each failed check carries a CVSS score, exploitation hints (`-e`) and remediation advice (`-f`).
+- **Reports ready to share**: HTML or Markdown output (`-o html|md`), or a condensed summary (`--summarize`).
+- **Flexible authentication**: password, NT hash, AES key or Kerberos, over LDAP, LDAPS or ADWS (`--protocol adws`).
+- **Cross-platform and open source**: pure Python, runs from your pentest box, GPLv3.
 
 ---
 
-## 🎯 What ADcheck Does
+## Why ADcheck?
 
-ADcheck doesn't measure domain "maturity" it **analyzes your attack surface**:
+Every Active Directory accumulates security debt over the years: forgotten test accounts, service accounts nobody reviews, overly broad delegations, inconsistent password policies, privileged group memberships that never get cleaned up. Team turnover and limited visibility make it worse.
 
-✓ **What are the administrative flaws?**  
-✓ **Which delegations can be abused?**  
-✓ **What accounts pose real compromise risk?**  
-✓ **What lateral movement paths exist?**  
+The domain looks fine on paper, yet it hides the exact weaknesses attackers rely on for **lateral movement, persistence and privilege escalation**.
 
-The output provides direct interpretation, not raw data answers you can act on immediately.
+ADcheck doesn't measure how "mature" a domain is. It **analyzes its attack surface** and answers the questions that matter during an assessment:
+
+- What administrative flaws are present?
+- Which delegations can be abused?
+- Which accounts pose a real compromise risk?
+- Which settings open the way to lateral movement?
+
+Findings come already interpreted, with the reason they matter and how to fix them, so you can act on them right away instead of digging through raw data.
+
+ADcheck complements rather than replaces existing tools: compliance scanners give you a maturity score, graph tools like BloodHound map attack paths, and ADcheck quickly surfaces the exploitable misconfigurations in between.
 
 ---
 
-## 📊 80+ Security Controls Across 4 Categories
+## Quick Start
 
-### 👤 User Account Management
+```bash
+# Install UV
+pip install uv --break-system-packages
+uv tool update-shell && source ~/.zshrc
+
+# Install ADcheck
+uv tool install git+https://github.com/CobblePot59/ADcheck.git
+
+# Run an assessment
+adcheck -d 'example.com' -u 'Administrator' -p 'Password1' --dc-ip '192.168.1.1'
+
+# Full HTML report with exploitation hints and fixes
+adcheck -d 'example.com' -u 'Administrator' -p 'Password1' --dc-ip '192.168.1.1' -e -f -o html
+```
+
+### From source
+
+```bash
+git clone https://github.com/CobblePot59/ADcheck.git
+cd ADcheck
+uv sync
+uv run adcheck -d 'example.com' -u 'Administrator' -p 'Password1' --dc-ip '192.168.1.1'
+```
+
+---
+
+## Readable Output
+
+Results are color-coded so you can triage at a glance:
+
+- **Red**: vulnerability or dangerous misconfiguration to fix first
+- **Green**: secure or compliant setting
+- **White**: informational data
+
+[View a sample HTML report](https://html-preview.github.io/?url=https://raw.githubusercontent.com/CobblePot59/ADcheck/main/.github/report.html)
+
+---
+
+## Security Checks
+
+### User Account Management
 
 Detect account-level vulnerabilities and misconfigurations:
 <details>
@@ -88,7 +116,7 @@ Detect account-level vulnerabilities and misconfigurations:
 
 </details>
 
-### 🔐 Audit & Policy Management
+### Audit & Policy Management
 
 Verify security policy compliance and endpoint hardening:
 <details>
@@ -127,7 +155,7 @@ Verify security policy compliance and endpoint hardening:
 
 </details>
 
-### 🖥️ Infrastructure & Domain
+### Infrastructure & Domain
 
 Assess domain-wide architecture and security posture:
 <details>
@@ -154,11 +182,10 @@ Assess domain-wide architecture and security posture:
 - [x] DFSR SYSVOL
 - [x] Get Trust Relationships
 - [x] Get List of Named pipes
-- [x] Verify if Spooler service is enabled on remote target
 
 </details>
 
-### 🔑 Privileges & Delegations
+### Privileges & Delegations
 
 Uncover privilege abuse vectors and delegation chains:
 <details>
@@ -180,82 +207,21 @@ Uncover privilege abuse vectors and delegation chains:
 
 ---
 
-## 📄 Clear, Actionable Output
+## Roadmap
 
-ADcheck provides readable, structured results with intuitive color-coding:
-
-- 🔴 **Red** → Critical vulnerability or dangerous misconfiguration requiring immediate remediation
-- 🟢 **Green** → Secure configuration or compliant setting
-- ⚪ **White** → Informational reference data
-
-Each finding is directly interpretable—no manual analysis required.
-
-👉 [View a sample HTML report](https://html-preview.github.io/?url=https://raw.githubusercontent.com/CobblePot59/ADcheck/main/.github/report.html)
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-```bash
-# Install UV (fastest Python package manager)
-pip install uv --break-system-packages
-uv tool update-shell && source ~/.zshrc
-```
-
-### Installation
-
-```bash
-# 1. Install ADcheck
-uv tool install git+https://github.com/CobblePot59/ADcheck.git
-
-# 2. Run your assessment
-adcheck -d 'example.com' -u 'Administrator' -p 'Password1' --dc-ip '192.168.1.1'
-```
-
-### For Developers
-
-```bash
-# 1. Clone the repository
-git clone https://github.com/CobblePot59/ADcheck.git
-cd ADcheck
-
-# 2. Install dependencies
-uv sync
-
-# 3. Run your assessment
-uv run adcheck -d 'example.com' -u 'Administrator' -p 'Password1' --dc-ip '192.168.1.1'
-```
-
-![ADcheck Demo](.github/pictures/ADcheck.gif)
-
----
-
-## 🛠️ Roadmap
-
-Planned enhancements:
-
-- [x] Trusts
 - [x] ADWS collection backend
+- [x] Human readable summary of ACLs
 - [ ] Azure (Entra ID)
-- [ ] Persistent attack trace (mimikatz, certipy, ticket, dsrm, acl)
-- [x] List of Named pipes
-- [x] Verify if Spooler service is enabled on remote target
-- [x] Outputs a human readable summary of acls
+- [ ] Persistent attack traces (mimikatz, certipy, tickets, DSRM, ACLs)
 
 ---
 
-## ⚠️ Important:
+## Responsible Use
 
-Before running :
-- **Use a dedicated testing machine** when possible
-- **Verify authorization** for Active Directory auditing
-- **Notify security/infrastructure teams** before running assessments
+ADcheck is intended for authorized assessments only. Before running it:
 
-**Best Practices:**
-- Archive reports for historical trend analysis
-- Share findings with infrastructure and security teams for prioritized remediation
-- Use results to reconstruct real-world attack scenarios and improve defenses
+- Make sure you are **authorized** to audit the target Active Directory
+- **Notify the security and infrastructure teams**
+- Use a dedicated testing machine when possible
 
----
+To get the most out of it, archive reports to track progress over time, share findings with the teams in charge of remediation, and use the results to replay realistic attack scenarios.

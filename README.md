@@ -198,6 +198,7 @@ Uncover privilege abuse vectors and delegation chains:
 - [x] Name of Trust accounts for the delegation
 - [x] Name of Computers with rbac
 - [x] Verify if User can create dns record
+- [x] Verify if DNS zone transfer (AXFR) is allowed
 - [x] Computers with constrained delegation
 - [x] Get Group policy folder/file rights
 - [x] WinRM authorization

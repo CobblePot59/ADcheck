@@ -8,6 +8,7 @@ from adcheck.modules.constants import CHECKLIST, ANSI
 from adcheck.modules.report import ReportGenerator
 from argparse import ArgumentParser, RawDescriptionHelpFormatter
 from importlib.metadata import version
+from difflib import get_close_matches
 import asyncio
 import sys
 import time
@@ -104,7 +105,12 @@ def parse_arguments():
     if missing:
         missing_flags = ', '.join([f'--{arg.replace("_", "-")}' for arg in missing])
         parser.error(f'the following arguments are required: {missing_flags}')
-    
+
+    modules = [m[0] for c in CHECKLIST.values() for cat in c for mods in cat.values() for m in mods if m[0]]
+    if args.module and args.module not in modules:
+        hints = [m for m in modules if args.module.lower() in m.lower()] or get_close_matches(args.module, modules, n=3, cutoff=0.5)
+        parser.error(f"module '{args.module}' not found" + (f", did you mean: {', '.join(hints)} ?" if hints else ", use -L to list modules"))
+
     return args
 
 def parse_url(domain, username, hashes, aes_key, password, hostname, dc_ip, options):

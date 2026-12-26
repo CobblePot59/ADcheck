@@ -499,6 +499,18 @@ class ADcheck:
         await self.ad_client.del_DNSentry(domain=self.domain, hostname='fakehost')
         self.pprint(result, f'User can create dns record : {result}')
 
+    async def dns_zone_transfer(self):
+        import dns.query, dns.zone
+
+        allowed = []
+        for zone in (self.domain, f'_msdcs.{self.domain}'):
+            try:
+                dns.zone.from_xfr(dns.query.xfr(self.dc_ip, zone, timeout=5, lifetime=10))
+                allowed.append(zone)
+            except Exception:
+                pass
+        self.pprint(bool(allowed), f'DNS zone transfer (AXFR) allowed : {allowed or False}')
+
     async def auth_attributes(self):
         attributes = ['altSecurityIdentities', 'userPassword', 'unixUserPassword', 'unicodePwd', 'msDS-HostServiceAccount']
         users_attribute = {}

@@ -40,6 +40,7 @@ CVSS_VECTORS = {
     "rbcd":                   "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",  # 8.8
     "constrained_delegation": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H",  # 7.5
     "can_update_dns":         "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:L/A:N",  # 5.9
+    "dns_zone_transfer":      "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",  # 5.3
     "share_ace":              "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",  # 6.5
 
     # --- Computer and Domain Management ---
@@ -180,6 +181,10 @@ CHECK_METADATA = {
     "can_update_dns": {
         "exploit": 'python3 dnstool.py -u "domain\\user" -p "password" --record "fakehost" --action add --data ip dc_ip',
         "fix": "Restrict DNS record creation to trusted accounts; disable insecure dynamic updates on AD zones.",
+    },
+    "dns_zone_transfer": {
+        "exploit": "dig axfr domain @dc_ip",
+        "fix": "In DNS Manager, zone Properties > Zone Transfers: disable transfers or restrict them to listed secondary servers (Set-DnsServerPrimaryZone -Name domain -SecureSecondaries NoTransfer).",
     },
     "share_ace": {
         "exploit": 'python3 manspider ip -f "words" -d domain -u "user" -p "password"',
@@ -409,6 +414,7 @@ CHECKLIST = {
                 ("rbcd", "Name of Computers with rbcd"),
                 ("constrained_delegation", "Computers with constrained delegation"),
                 ("can_update_dns", "Verify if User can create dns record"),
+                ("dns_zone_transfer", "Verify if DNS zone transfer (AXFR) is allowed"),
                 ("silos", "Get Authentication policy silos", "INFO"),
                 ("priv_rights", "Get Privilege Rights (SeDebugPrivilege, SeBackupPrivilege, ...)", "INFO"),
                 ("policies_ace", "Get Group policy folder/file rights", "INFO"),
